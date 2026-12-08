@@ -1,4 +1,4 @@
-.TH DAQ-COMMON.SH 3 "2026-09-10" "mu2edaq-shifter-tools" "Library Functions"
+.TH DAQ-COMMON.SH 3 "2026-12-08" "mu2edaq-shifter-tools" "Library Functions"
 .SH NAME
 daq-common.sh \- shared shell library for the Mu2e DAQ shifter tools
 .SH SYNOPSIS
@@ -65,12 +65,60 @@ outranks \fI.env\fR, and an earlier file outranks a later one.
 With no argument the files read are \fB$MU2EDAQ_DOTENV\fR,
 \fI~/.mu2edaq/env\fR, \fI<root>/.env\fR and \fI./.env\fR.
 \fI~/.mu2edaq/env\fR is where
-.BR install-login.sh (1)
+.BR install-commands.sh (1)
 records \fBMU2EDAQ_ROOT\fR, which is how a command in \fI~/bin\fR finds
 its config and data.
 .IP
-An \fBexport\fR prefix and one layer of matching quotes are tolerated;
-blanks, comments and keys that are not shell identifiers are ignored.
+A line starting with \fB#\fR is a comment. An \fBexport\fR prefix is
+tolerated, and one layer of matching single or double quotes around the
+value is stripped. Nothing else is interpreted: no escapes, no
+expansion, no trimming of white space. Blank lines, and lines whose key
+is not an ASCII shell identifier, are ignored. Within one file the
+first non-empty definition of a key wins.
+.SS Writing environment files
+\fI~/.mu2edaq/env\fR is shared:
+.BR install-commands.sh (1)
+records \fBMU2EDAQ_ROOT\fR there,
+.BR install-ssh-config.sh (1)
+records \fBNOVNC_USER\fR and \fBMU2EDAQ_KRB5_PRINCIPAL\fR, and an
+operator may add lines of their own. These functions change it one key
+at a time, so no writer can drop another's keys. All three read lines
+with the same parser as \fBdaq_load_dotenv\fR.
+.TP
+.B daq_env_get \fIkey\fR [\fIfile\fR]
+Print the value \fBdaq_load_dotenv\fR would give \fIkey\fR from
+\fIfile\fR alone, ignoring the environment. \fIfile\fR defaults to
+\fI~/.mu2edaq/env\fR. Returns 1, printing nothing, when \fIfile\fR does
+not define \fIkey\fR.
+.TP
+.B daq_env_set \fIkey value\fR [\fIfile\fR]
+Make \fIfile\fR define \fIkey\fR exactly once, as \fIvalue\fR. An
+existing definition is replaced where it stands and duplicates are
+removed; otherwise the setting is appended. Comments, other keys and
+their order are kept verbatim. A missing \fIfile\fR is created, with
+its directory and a three-line comment header.
+.IP
+The value is written bare when it consists only of letters, digits and
+\fB_ . / : @ % + , = ~ \-\fR, and in single quotes otherwise. Since
+the parser strips exactly one layer of quotes and processes no escapes,
+the value reads back unchanged, including one that contains a quote or
+starts or ends with a space. A value containing a control character,
+a newline included, is refused.
+.IP
+\fIkey\fR must match \fB[A-Za-z_][A-Za-z0-9_]*\fR.
+.TP
+.B daq_env_unset \fIkey\fR [\fIfile\fR]
+Remove every definition of \fIkey\fR from \fIfile\fR, keeping every
+other line. A missing \fIfile\fR is not created.
+.PP
+\fBdaq_env_set\fR and \fBdaq_env_unset\fR write nothing when the file
+already says what was asked. Otherwise they write the new content to a
+temporary file in the same directory, set its mode to 600 and rename it
+over \fIfile\fR, so a reader sees either the old file or the new one.
+A symbolic link at \fIfile\fR is replaced by a regular file. Two
+writers running at the same moment can still lose one update. Both
+return 0 on success, 1 if the file cannot be written, and 2 for an
+invalid key or value, and set \fBDAQ_ENV_CHANGED\fR.
 .SS Configuration files
 .TP
 .B daq_config_path
@@ -142,6 +190,10 @@ The calling script's name, used in diagnostics and as the default for
 .TP
 .B DAQ_EXIT_CODE
 Exit status used by \fBdaq_die\fR. Default 1.
+.TP
+.B DAQ_ENV_CHANGED
+Set by \fBdaq_env_set\fR and \fBdaq_env_unset\fR: 1 if they rewrote the
+file, 0 if it already said what was asked and was left untouched.
 .SH PORTABILITY
 The library and the scripts that use it avoid \fBmapfile\fR and
 unguarded empty-array expansion, both of which fail under the bash 3.2
@@ -177,9 +229,21 @@ config_file="$(daq_config_file daq-operations.yaml "$config")" || exit 1
 daq_read_config --config "$config_file" -z "$partition" active-envs
 .fi
 .RE
+.PP
+Record a setting without disturbing the rest of \fI~/.mu2edaq/env\fR:
+.PP
+.RS
+.nf
+daq_env_set MU2EDAQ_ROOT "$HOME/daq-shifter-tools" || exit 1
+[ "$DAQ_ENV_CHANGED" -eq 1 ] && echo "updated ~/.mu2edaq/env"
+daq_env_get MU2EDAQ_ROOT        # prints $HOME/daq-shifter-tools
+.fi
+.RE
 .SH SEE ALSO
 .BR mu2edaq_shifter_tools_config (3),
 .BR mu2edaq_shifter_tools (3),
 .BR daq-read-config (1),
+.BR install-commands.sh (1),
+.BR install-ssh-config.sh (1),
 .BR install-login.sh (1),
 .BR bootstrap.sh (1)

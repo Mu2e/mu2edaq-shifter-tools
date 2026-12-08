@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import stat
 import subprocess
 from pathlib import Path
 
@@ -244,6 +245,197 @@ def test_double_sourcing_is_a_no_op():
         f'source "{REPO_ROOT}/scripts/daq-common.sh"; echo "$_DAQ_COMMON_SH_LOADED"'
     )
     assert result.stdout.decode().strip() == "1"
+
+
+def test_dotenv_ignores_an_empty_or_non_ascii_key(tmp_path):
+    """Regression: a line "=value" reached export and printed "bad
+    substitution" and "not a valid identifier" on every command start."""
+    env_file = tmp_path / ".env"
+    env_file.write_text("=oops\nété=1\nMU2EDAQ_PARTITION=ok\n")
+    result = run_library(
+        'daq_load_dotenv; printf "%s" "$MU2EDAQ_PARTITION"',
+        env={
+            "MU2EDAQ_DOTENV": str(env_file),
+            "HOME": str(tmp_path),
+            "LANG": "en_US.UTF-8",
+        },
+    )
+    assert result.returncode == 0
+    assert result.stdout.decode() == "ok"
+    assert result.stderr.decode() == ""
+
+
+# --------------------------------------------------------------------------
+# daq_env_set / daq_env_unset / daq_env_get: keyed writes to ~/.mu2edaq/env
+# --------------------------------------------------------------------------
+
+
+def env_call(snippet: str, env_file: Path, **values) -> subprocess.CompletedProcess:
+    """Run a daq_env_* snippet with $F naming the file. Values travel in
+    the environment so that no quoting is needed in the snippet, and HOME
+    is pointed away from the real ~/.mu2edaq/env."""
+    env = {"F": str(env_file), "HOME": str(env_file.parent)}
+    env.update(values)
+    return run_library(snippet, env=env)
+
+
+def test_env_set_creates_the_file_mode_600(tmp_path):
+    env_file = tmp_path / "new" / "dir" / "env"
+    result = env_call(
+        'daq_env_set MU2EDAQ_ROOT /opt/daq "$F"; echo "rc=$? changed=$DAQ_ENV_CHANGED"',
+        env_file,
+    )
+    assert result.stdout.decode().strip() == "rc=0 changed=1", result.stderr
+    assert stat.S_IMODE(env_file.stat().st_mode) == 0o600
+    lines = env_file.read_text().splitlines()
+    assert lines[-1] == "MU2EDAQ_ROOT=/opt/daq"
+    # Everything before the setting is the explanatory header.
+    assert all(line.startswith("#") for line in lines[:-1])
+
+
+def test_env_set_keeps_comments_foreign_keys_and_their_order(tmp_path):
+    env_file = tmp_path / "env"
+    env_file.write_text(
+        "# written by hand\n"
+        "FOREIGN=keep me\n"
+        'export NOVNC_USER="jdoe"\n'
+        "\n"
+        "MU2EDAQ_ROOT=/old\n"
+        "#MU2EDAQ_ROOT=/commented/out\n"
+        "LAST=1\n"
+    )
+    result = env_call('daq_env_set MU2EDAQ_ROOT /new "$F"', env_file)
+    assert result.returncode == 0, result.stderr
+    assert env_file.read_text() == (
+        "# written by hand\n"
+        "FOREIGN=keep me\n"
+        'export NOVNC_USER="jdoe"\n'
+        "\n"
+        "MU2EDAQ_ROOT=/new\n"
+        "#MU2EDAQ_ROOT=/commented/out\n"
+        "LAST=1\n"
+    )
+
+
+def test_env_set_appends_a_new_key_and_drops_duplicates(tmp_path):
+    env_file = tmp_path / "env"
+    env_file.write_text("A=1\nK=first\nB=2\nexport K=second\n")
+    assert env_call('daq_env_set K v "$F"', env_file).returncode == 0
+    assert env_file.read_text() == "A=1\nK=v\nB=2\n"
+    assert env_call('daq_env_set NEW x "$F"', env_file).returncode == 0
+    assert env_file.read_text() == "A=1\nK=v\nB=2\nNEW=x\n"
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "/home/mu2eshift/daq-shifter-tools",
+        "jdoe@FNAL.GOV",
+        "~/relative",
+        "",
+        "it's",
+        " leading and trailing ",
+        '"already quoted"',
+        "'single'",
+        "$HOME `cmd` \\n",
+        "a=b # not a comment",
+        "café",
+    ],
+)
+def test_env_set_value_reads_back_unchanged_in_shell_and_python(tmp_path, value):
+    """The written form must parse back to the value with daq_env_get,
+    with daq_load_dotenv and with the Python mirror in config.py."""
+    from mu2edaq_shifter_tools.config import load_dotenv
+
+    env_file = tmp_path / "env"
+    result = env_call(
+        'daq_env_set TRICKY "$V" "$F" || exit 9\n'
+        'printf "[%s]" "$(daq_env_get TRICKY "$F")"\n'
+        'unset TRICKY; daq_load_dotenv "$F"; printf "[%s]" "${TRICKY-unset}"',
+        env_file,
+        V=value,
+        LANG="en_US.UTF-8",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.decode() == f"[{value}][{value}]"
+    assert load_dotenv(str(env_file))["TRICKY"] == value
+
+
+def test_env_set_writes_nothing_when_the_value_is_unchanged(tmp_path):
+    env_file = tmp_path / "env"
+    env_file.write_text('# mine\nexport MU2EDAQ_ROOT="/opt/daq"\nOTHER=1')
+    before = env_file.stat()
+    result = env_call(
+        'daq_env_set MU2EDAQ_ROOT /opt/daq "$F"; echo "rc=$? changed=$DAQ_ENV_CHANGED"',
+        env_file,
+    )
+    assert result.stdout.decode().strip() == "rc=0 changed=0"
+    after = env_file.stat()
+    assert (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns)
+    # Not even the missing final newline is touched.
+    assert env_file.read_text() == '# mine\nexport MU2EDAQ_ROOT="/opt/daq"\nOTHER=1'
+
+
+def test_env_set_renames_a_new_file_into_place(tmp_path):
+    """Atomic: the old inode is replaced, nothing is left behind."""
+    env_file = tmp_path / "env"
+    env_file.write_text("A=1\n")
+    env_file.chmod(0o644)
+    inode = env_file.stat().st_ino
+    assert env_call('daq_env_set A 2 "$F"', env_file).returncode == 0
+    assert env_file.stat().st_ino != inode
+    assert stat.S_IMODE(env_file.stat().st_mode) == 0o600
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["env"]
+
+
+@pytest.mark.parametrize("key", ["BAD-KEY", "9X", "", "été", "A B", "A=B"])
+def test_env_set_rejects_an_invalid_key(tmp_path, key):
+    env_file = tmp_path / "env"
+    env_file.write_text("A=1\n")
+    result = env_call('daq_env_set "$K" x "$F"', env_file, K=key, LANG="en_US.UTF-8")
+    assert result.returncode == 2
+    assert "invalid key" in result.stderr.decode()
+    assert env_file.read_text() == "A=1\n"
+
+
+@pytest.mark.parametrize("value", ["two\nlines", "carriage\rreturn", "tab\there"])
+def test_env_set_rejects_a_control_character(tmp_path, value):
+    env_file = tmp_path / "env"
+    result = env_call('daq_env_set K "$V" "$F"', env_file, V=value)
+    assert result.returncode == 2
+    assert not env_file.exists()
+
+
+def test_env_unset_removes_every_definition_and_keeps_the_rest(tmp_path):
+    env_file = tmp_path / "env"
+    env_file.write_text("# c\nK=1\nA=2\nexport K='3'\n")
+    result = env_call(
+        'daq_env_unset K "$F"; echo "rc=$? changed=$DAQ_ENV_CHANGED"', env_file
+    )
+    assert result.stdout.decode().strip() == "rc=0 changed=1"
+    assert env_file.read_text() == "# c\nA=2\n"
+    result = env_call(
+        'daq_env_unset K "$F"; echo "rc=$? changed=$DAQ_ENV_CHANGED"', env_file
+    )
+    assert result.stdout.decode().strip() == "rc=0 changed=0"
+
+
+def test_env_unset_leaves_a_missing_file_alone(tmp_path):
+    env_file = tmp_path / "absent" / "env"
+    result = env_call('daq_env_unset K "$F"; echo "rc=$?"', env_file)
+    assert result.stdout.decode().strip() == "rc=0"
+    assert not env_file.parent.exists()
+
+
+def test_env_get_follows_the_loader_and_reports_a_missing_key(tmp_path):
+    env_file = tmp_path / "env"
+    # As in daq_load_dotenv, an empty first definition does not mask a
+    # later non-empty one, and the first non-empty one wins.
+    env_file.write_text("K=\nK=second\nK=third\n")
+    result = env_call('daq_env_get K "$F"', env_file)
+    assert result.stdout.decode() == "second\n"
+    result = env_call('daq_env_get MISSING "$F"; echo "rc=$?"', env_file)
+    assert result.stdout.decode() == "rc=1\n"
 
 
 # --------------------------------------------------------------------------
