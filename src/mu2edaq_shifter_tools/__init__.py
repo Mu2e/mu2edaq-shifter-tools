@@ -8,6 +8,6 @@ The Python half of the toolkit is importable as a library; every command
 line entry point is a thin wrapper over it. See mu2edaq_shifter_tools(3).
 """
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 
 __all__ = ["__version__", "config"]

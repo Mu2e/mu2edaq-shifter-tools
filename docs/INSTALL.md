@@ -336,7 +336,7 @@ Use this to deploy a versioned copy under a prefix, for example into a
 release area shared by several accounts.
 
 ```sh
-cmake -S . -B build -DCMAKE_INSTALL_PREFIX=/mu2e/daq-tools/v1.1.0
+cmake -S . -B build -DCMAKE_INSTALL_PREFIX=/mu2e/daq-tools/v1.2.0
 cmake --build build --target venv
 ctest --test-dir build --output-on-failure
 cmake --install build
@@ -362,7 +362,7 @@ The install generates an environment script. Source it rather than
 setting the variables by hand:
 
 ```sh
-source /mu2e/daq-tools/v1.1.0/share/mu2edaq/mu2edaq-env.sh
+source /mu2e/daq-tools/v1.2.0/share/mu2edaq/mu2edaq-env.sh
 ```
 
 It exports `MU2EDAQ_ROOT` and prepends to `PATH`, `MANPATH` and
@@ -379,10 +379,10 @@ script hardcodes the correct interpreter version, so it stays right.
 The equivalent by hand, if you must:
 
 ```sh
-export MU2EDAQ_ROOT=/mu2e/daq-tools/v1.1.0/share/mu2edaq
-export PATH=/mu2e/daq-tools/v1.1.0/bin:$PATH
-export MANPATH=/mu2e/daq-tools/v1.1.0/share/man:$MANPATH
-export PYTHONPATH=/mu2e/daq-tools/v1.1.0/lib/python3.9/site-packages:$PYTHONPATH
+export MU2EDAQ_ROOT=/mu2e/daq-tools/v1.2.0/share/mu2edaq
+export PATH=/mu2e/daq-tools/v1.2.0/bin:$PATH
+export MANPATH=/mu2e/daq-tools/v1.2.0/share/man:$MANPATH
+export PYTHONPATH=/mu2e/daq-tools/v1.2.0/lib/python3.9/site-packages:$PYTHONPATH
 ```
 
 Only the `*.example*` config files are installed, so an upgrade never

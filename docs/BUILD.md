@@ -161,14 +161,17 @@ no linter is configured, and none should be added without being asked.
 
 ## Versioning
 
-The version appears in three places and they must agree:
+The version appears in four places and they must agree;
+`tests/test_install_commands.py` fails when they do not:
 
-- `pyproject.toml` — `version = "1.1.0"`
+- `pyproject.toml` — `version = "1.2.0"`
 - `src/mu2edaq_shifter_tools/__init__.py` — `__version__`
 - `CMakeLists.txt` — the `project(... VERSION ...)` line
+- `install-commands.sh` — `VERSION`, which it prints for `--version`
+  and records in its manifest
 
-Git tags in this repository use a `tNN.NN.NN` form (`t01.00.00`), not a
-bare `major.minor.patch`.
+Git tags in this repository use a `tNN.NN.NN` form (`t01.00.00`; this
+version is `t01.02.00`), not a bare `major.minor.patch`.
 
 ## Adding to the toolkit
 

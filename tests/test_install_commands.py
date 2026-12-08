@@ -475,12 +475,32 @@ def test_option_misuse_is_a_usage_error(tmp_path, args):
     assert result.returncode == 2, result.stdout.decode()
 
 
+# --------------------------------------------------------------------------
+# The version, kept in four places
+# --------------------------------------------------------------------------
+
+
+def project_version() -> str:
+    text = (REPO_ROOT / "pyproject.toml").read_text()
+    return re.search(r'^version = "([^"]+)"$', text, re.M).group(1)
+
+
+def test_the_version_is_the_same_everywhere():
+    version = project_version()
+    init = (REPO_ROOT / "src" / "mu2edaq_shifter_tools" / "__init__.py").read_text()
+    cmake = (REPO_ROOT / "CMakeLists.txt").read_text()
+    assert f'__version__ = "{version}"' in init
+    assert re.search(
+        rf"project\(mu2edaq-shifter-tools\s+VERSION {re.escape(version)}\s", cmake
+    )
+    assert f'VERSION="{version}"' in INSTALLER.read_text()
+
+
 def test_version_option():
     result = subprocess.run(
         [str(INSTALLER), "--version"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT
     )
     assert result.returncode == 0
-    assert re.fullmatch(
-        r"install-commands\.sh \(mu2edaq-shifter-tools\) \d+\.\d+\.\d+\n",
-        result.stdout.decode(),
+    assert result.stdout.decode() == (
+        f"install-commands.sh (mu2edaq-shifter-tools) {project_version()}\n"
     )
