@@ -1,4 +1,4 @@
-.TH INSTALL-SSH-CONFIG.SH 1 "2026-10-28" "mu2edaq-shifter-tools" "User Commands"
+.TH INSTALL-SSH-CONFIG.SH 1 "2026-12-08" "mu2edaq-shifter-tools" "User Commands"
 .SH NAME
 install-ssh-config.sh \- install the Mu2e DAQ ssh client configuration on your own computer
 .SH SYNOPSIS
@@ -43,7 +43,12 @@ Records \fBNOVNC_USER\fR and \fBMU2EDAQ_KRB5_PRINCIPAL\fR in
 .BR start\-novnc\-connection.sh (1)
 and
 .BR daq\-ssh\-check.sh (1)
-read them. Other keys in that file are kept.
+read them. The two keys are set one at a time with \fBdaq_env_set\fR
+from
+.BR daq-common.sh (3);
+every other line of the file, such as the \fBMU2EDAQ_ROOT\fR that
+.BR install\-commands.sh (1)
+records, keeps its place.
 .PP
 The fragment applies only to Mu2e host patterns. It sets \fBUser\fR,
 \fBProxyJump\fR, \fBHostName\fR (short name to \fI.fnal.gov\fR) and
@@ -51,9 +56,11 @@ GSSAPI authentication and delegation, and nothing for \fBHost *\fR.
 Host-key checking, agent forwarding and X11 forwarding stay whatever
 your own configuration says.
 .PP
-Every file that would change is first copied to
-\fI<file>.bak.<YYYYmmddHHMMSS>\fR. Running the script again with the
-same answers changes nothing and makes no backups.
+The ssh configuration and the fragment, when they would change, are
+first copied to \fI<file>.bak.<YYYYmmddHHMMSS>\fR.
+\fI~/.mu2edaq/env\fR is changed by key rather than rewritten, so it
+needs no backup. Running the script again with the same answers changes
+nothing and makes no backups.
 .SS Prompts
 When standard input is a terminal and \fB\-y\fR is not given, the
 script asks for each value that was not supplied on the command line or
@@ -132,8 +139,15 @@ The rendered fragment.
 .TP
 .I ~/.mu2edaq/env
 Personal settings for the client-side commands.
+.TP
+.I scripts/daq\-common.sh
+The shared library, looked for in \fIscripts/\fR beside the script,
+then beside it (a CMake install), then in \fI~/bin\fR. Everything but
+\fB\-\-help\fR needs it: it loads the \fI.env\fR tier and writes
+\fI~/.mu2edaq/env\fR.
 .SH EXIT STATUS
-0 on success, 1 on an error or a misplaced Include, 2 on a usage error.
+0 on success; 1 on an error, including a missing \fIdaq\-common.sh\fR,
+or a misplaced Include; 2 on a usage error.
 .SH EXAMPLES
 Interactive install, then check the result:
 .PP
@@ -157,5 +171,7 @@ Unattended, with a non-default DAQ account:
 .SH SEE ALSO
 .BR daq\-ssh\-check.sh (1),
 .BR start\-novnc\-connection.sh (1),
+.BR install\-commands.sh (1),
 .BR install\-login.sh (1),
+.BR daq-common.sh (3),
 .BR ssh_config (5)

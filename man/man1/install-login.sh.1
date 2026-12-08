@@ -1,4 +1,4 @@
-.TH INSTALL-LOGIN.SH 1 "2026-09-10" "mu2edaq-shifter-tools" "User Commands"
+.TH INSTALL-LOGIN.SH 1 "2026-12-08" "mu2edaq-shifter-tools" "User Commands"
 .SH NAME
 install-login.sh \- install the shifter login environment and commands
 .SH SYNOPSIS
@@ -10,6 +10,16 @@ install-login.sh \- install the shifter login environment and commands
 [\fB\-n\fR]
 [\fB\-h\fR]
 .SH DESCRIPTION
+\fBDeprecated.\fR The login dotfiles of the DAQ group accounts are
+moving to mu2edaq-bootstrap
+(\fIhttps://github.com/Mu2e/mu2edaq\-bootstrap\fR), and
+.BR install\-commands.sh (1)
+installs the commands without touching any dotfile.
+.B install-login.sh
+and \fIlogin/\fR are removed in version 2.0.0. Until an account is
+managed by mu2edaq-bootstrap this script keeps working as before, and
+prints a note saying so.
+.PP
 \fBRemote side.\fR Run this on a DAQ host, logged in as the shared
 account being set up, never on your own laptop: it replaces the
 account's dotfiles. The laptop counterpart is
@@ -30,7 +40,10 @@ shifters should be able to invoke by name belongs in \fIscripts/\fR.
 the top-level start/stop pair, also installed into \fI~/bin\fR.
 .TP
 .I ~/.mu2edaq/env
-written with \fBMU2EDAQ_ROOT\fR set to this checkout.
+\fBMU2EDAQ_ROOT\fR set to this checkout, by key: only that line is
+written, through \fBdaq_env_set\fR in
+.BR daq-common.sh (3),
+and every other key in the file is kept.
 .PP
 That last file matters: a command sitting in \fI~/bin\fR cannot find
 \fIconfig/\fR and \fIdata/\fR by walking up from itself, so the root is
@@ -42,8 +55,13 @@ below the real environment, so exporting \fBMU2EDAQ_ROOT\fR still wins.
 \fI~/bin\fR is added to \fBPATH\fR by the installed
 \fI~/.bash_profile\fR, so the commands appear after the next login.
 .PP
-Every file that would be overwritten is first copied to
-\fI<file>.bak.<timestamp>\fR.
+Every dotfile or command that would be overwritten is first copied to
+\fI<file>.bak.<timestamp>\fR. \fI~/.mu2edaq/env\fR is not overwritten
+but changed one key at a time, so it needs no backup. Before version
+1.2.0 this script rewrote the whole file and so dropped the
+\fBNOVNC_USER\fR and \fBMU2EDAQ_KRB5_PRINCIPAL\fR settings that
+.BR install\-ssh\-config.sh (1)
+records there.
 .SH OPTIONS
 Configuration precedence is command line, then environment variable,
 then built-in default.
@@ -79,8 +97,10 @@ Renaming \fBget_krb_daq_principle.sh\fR to
 checkout keeps a stale copy of the old name in \fI~/bin\fR. It is inert
 and can be deleted.
 .SH EXIT STATUS
-Returns 0 on success or after a dry run, 1 if \fIlogin/\fR or
-\fIscripts/\fR is missing, and 2 for an unrecognised option.
+Returns 0 on success or after a dry run; 1 if \fIlogin/\fR or
+\fIscripts/\fR is missing, \fIscripts/daq\-common.sh\fR cannot be
+loaded, or \fI~/.mu2edaq/env\fR cannot be written; and 2 for an
+unrecognised option.
 .SH EXAMPLES
 See exactly what would be installed:
 .PP
@@ -106,6 +126,7 @@ Stage an install into a scratch directory:
 .fi
 .RE
 .SH SEE ALSO
+.BR install\-commands.sh (1),
 .BR bootstrap.sh (1),
 .BR install\-ssh\-config.sh (1),
 .BR get_krb_principal.sh (1),

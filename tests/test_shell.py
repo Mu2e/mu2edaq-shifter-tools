@@ -491,6 +491,38 @@ def test_install_login_dry_run_changes_nothing(tmp_path):
     assert not (tmp_path / "bin").exists()
 
 
+def test_install_login_keeps_the_keys_install_ssh_config_wrote(tmp_path):
+    """Regression: install-login.sh rewrote ~/.mu2edaq/env from scratch,
+    dropping NOVNC_USER and MU2EDAQ_KRB5_PRINCIPAL. It now sets
+    MU2EDAQ_ROOT by key and makes no env.bak file."""
+    home = tmp_path / "home"
+    env_file = home / ".mu2edaq" / "env"
+    env_file.parent.mkdir(parents=True)
+    env_file.write_text(
+        "# from install-ssh-config.sh\n"
+        "NOVNC_USER=jdoe\n"
+        "MU2EDAQ_KRB5_PRINCIPAL=jdoe@FNAL.GOV\n"
+    )
+    env = {k: v for k, v in os.environ.items() if not k.startswith("MU2EDAQ_")}
+    env["HOME"] = str(home)
+    result = subprocess.run(
+        [str(REPO_ROOT / "install-login.sh"), "-d", str(home), "-b", str(home / "bin")],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        env=env,
+    )
+    output = result.stdout.decode()
+    assert result.returncode == 0, output
+    assert "deprecated" in output and "mu2edaq-bootstrap" in output
+    assert env_file.read_text() == (
+        "# from install-ssh-config.sh\n"
+        "NOVNC_USER=jdoe\n"
+        "MU2EDAQ_KRB5_PRINCIPAL=jdoe@FNAL.GOV\n"
+        f"MU2EDAQ_ROOT={REPO_ROOT}\n"
+    )
+    assert sorted(p.name for p in env_file.parent.iterdir()) == ["env"]
+
+
 # --------------------------------------------------------------------------
 # Session and window naming
 #

@@ -2,6 +2,12 @@
 #
 # install-login.sh
 #
+# DEPRECATED since v1.2.0. The login dotfiles of the DAQ group accounts
+# are moving to mu2edaq-bootstrap (https://github.com/Mu2e/mu2edaq-bootstrap),
+# and the commands are installed by install-commands.sh. This script and
+# login/ are removed in v2.0.0; until an account is managed by
+# mu2edaq-bootstrap it still works as before.
+#
 # Install the Mu2e DAQ shifter environment for the current user:
 #
 #   * login/*        -> $HOME/.<name>        (e.g. login/bashrc -> ~/.bashrc)
@@ -9,13 +15,17 @@
 #   * start-daq.sh   -> ~/bin/start-daq.sh   executable
 #   * stop-daq.sh    -> ~/bin/stop-daq.sh    executable
 #   * MU2EDAQ_ROOT   -> ~/.mu2edaq/env       so the installed commands
-#                                            find config/ and data/
+#                                            find config/ and data/; set by
+#                                            key, every other key is kept
 #
 # ~/bin is added to PATH by login/bash_profile, so everything becomes
 # available on the PATH after the next login.
 #
-# Any existing file that would be overwritten is first backed up to
-# <file>.bak.<timestamp>.
+# Any existing dotfile or command that would be overwritten is first
+# backed up to <file>.bak.<timestamp>. ~/.mu2edaq/env is changed one key
+# at a time with daq_env_set (scripts/daq-common.sh) instead of being
+# rewritten, so the keys install-ssh-config.sh and install-commands.sh
+# record there survive.
 #
 # Configuration precedence: command line > environment > default.
 #
@@ -32,6 +42,7 @@
 
 set -u
 
+DAQ_PROG="install-login.sh"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
 
 LOGIN_SRC="$SCRIPT_DIR/login"
@@ -46,6 +57,11 @@ record_root="$SCRIPT_DIR"
 write_env=1
 dry_run=0
 
+DEPRECATION="install-login.sh is deprecated and is removed in v2.0.0: the
+login dotfiles are moving to mu2edaq-bootstrap
+(https://github.com/Mu2e/mu2edaq-bootstrap), and install-commands.sh
+installs the commands."
+
 USAGE="\
 usage: $(basename "$0") [-d home] [-b bin] [-r root] [-N] [-n]
 
@@ -58,8 +74,11 @@ Install the login dotfiles and the shifter commands for the current user.
   -n, --dry-run    show what would be done, change nothing
   -h, --help       show this help and exit
 
-Any existing file that would be overwritten is backed up to
-<file>.bak.<timestamp> first.
+Any existing dotfile or command that would be overwritten is backed up
+to <file>.bak.<timestamp> first. MU2EDAQ_ROOT is set by key in
+<home>/.mu2edaq/env; the other keys there are kept.
+
+$DEPRECATION
 "
 
 while [ -n "${1:-}" ]; do
@@ -99,11 +118,24 @@ install_file() {
     run install -m "$mode" "$src" "$dest"
 }
 
+echo "NOTE: $DEPRECATION" >&2
+echo "" >&2
+
 # --- Sanity checks --------------------------------------------------------
 status=0
 [ -d "$LOGIN_SRC" ]   || { echo "ERROR: missing source directory: $LOGIN_SRC" >&2; status=1; }
 [ -d "$SCRIPTS_SRC" ] || { echo "ERROR: missing source directory: $SCRIPTS_SRC" >&2; status=1; }
 [ "$status" -eq 0 ]   || exit "$status"
+
+# daq_env_set records MU2EDAQ_ROOT below without disturbing the other keys
+# in ~/.mu2edaq/env. Only the writer is used: this script does not read
+# the .env tier, since its job is to create it.
+# shellcheck source=scripts/daq-common.sh
+if ! . "$SCRIPTS_SRC/daq-common.sh" 2>/dev/null ||
+   ! command -v daq_env_set >/dev/null 2>&1; then
+    echo "ERROR: cannot load daq_env_set from $SCRIPTS_SRC/daq-common.sh" >&2
+    exit 1
+fi
 
 # --- Install login dotfiles ----------------------------------------------
 echo "Installing login files from $LOGIN_SRC into $target_home"
@@ -136,24 +168,30 @@ done
 # --- Record the installation root -----------------------------------------
 # The commands in ~/bin cannot locate config/ and data/ by walking up from
 # themselves, so MU2EDAQ_ROOT is recorded where daq-common.sh and the
-# Python config module both look for it.
-if [ "$write_env" -eq 1 ]; then
-    env_dir="$target_home/.mu2edaq"
-    env_file="$env_dir/env"
-    echo "Recording MU2EDAQ_ROOT=$record_root in $env_file"
-    run mkdir -p "$env_dir"
-    if [ "$dry_run" -eq 1 ]; then
-        echo "  + write MU2EDAQ_ROOT=$record_root to $env_file"
-    else
-        backup "$env_file"
-        cat > "$env_file" <<ENVEOF
-# Written by install-login.sh on $(date).
+# Python config module both look for it. Values there rank below the real
+# environment, so exporting MU2EDAQ_ROOT still wins.
 #
-# Read by daq-common.sh and mu2edaq_shifter_tools.config so the commands
-# installed in $bin_dir can find config/ and data/. Values here rank
-# below the real environment, so exporting MU2EDAQ_ROOT still wins.
-MU2EDAQ_ROOT=$record_root
-ENVEOF
+# The file is shared with install-ssh-config.sh and install-commands.sh,
+# so only this key is touched. This used to rewrite the whole file, which
+# silently dropped NOVNC_USER and MU2EDAQ_KRB5_PRINCIPAL.
+if [ "$write_env" -eq 1 ]; then
+    env_file="$target_home/.mu2edaq/env"
+    echo "Recording MU2EDAQ_ROOT=$record_root in $env_file"
+    if [ "$dry_run" -eq 1 ]; then
+        if [ "$(daq_env_get MU2EDAQ_ROOT "$env_file")" = "$record_root" ]; then
+            echo "  = already up to date"
+        else
+            echo "  + daq_env_set MU2EDAQ_ROOT $record_root $env_file"
+        fi
+    elif daq_env_set MU2EDAQ_ROOT "$record_root" "$env_file"; then
+        if [ "$DAQ_ENV_CHANGED" -eq 1 ]; then
+            echo "  + daq_env_set MU2EDAQ_ROOT $record_root $env_file"
+        else
+            echo "  = already up to date"
+        fi
+    else
+        echo "ERROR: could not record MU2EDAQ_ROOT in $env_file" >&2
+        exit 1
     fi
 fi
 

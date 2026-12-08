@@ -12,15 +12,18 @@
 #                                                       your account names)
 #   * "Include ~/.ssh/config_mu2e" at the top of ~/.ssh/config
 #   * personal settings          -> ~/.mu2edaq/env      (NOVNC_USER,
-#                                                       MU2EDAQ_KRB5_PRINCIPAL)
+#                                                       MU2EDAQ_KRB5_PRINCIPAL,
+#                                                       set by key)
 #
 # It asks for the values that differ per person (your Fermilab username
 # and the shared accounts your principal is authorised for), offering a
 # default for each. Values given on the command line or in the
 # environment are not asked for; -y accepts every default without asking.
 #
-# Any existing file that would change is first backed up to
-# <file>.bak.<timestamp>. Running it again with the same answers changes
+# An existing ssh config or fragment that would change is first backed up
+# to <file>.bak.<timestamp>. ~/.mu2edaq/env is changed one key at a time
+# with daq_env_set (daq-common.sh), which keeps every other line, so it
+# needs no backup. Running it again with the same answers changes
 # nothing.
 #
 # Configuration precedence: command line > environment > .env > prompt
@@ -51,8 +54,11 @@ set -u
 DAQ_PROG="install-ssh-config.sh"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
 
-# Load the .env tier if the shared library is reachable.
-for lib in "$SCRIPT_DIR/scripts/daq-common.sh" "$HOME/bin/daq-common.sh"; do
+# The shared library loads the .env tier and writes ~/.mu2edaq/env. It sits
+# in scripts/ in a checkout and beside this script in a CMake install.
+# Only --help works without it; that is checked once the options are read.
+for lib in "$SCRIPT_DIR/scripts/daq-common.sh" "$SCRIPT_DIR/daq-common.sh" \
+           "$HOME/bin/daq-common.sh"; do
     # shellcheck source=scripts/daq-common.sh
     [ -f "$lib" ] && { . "$lib"; break; }
 done
@@ -122,7 +128,9 @@ done
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 
-# A .env value arrives with a literal "~/"; expand it here.
+# A .env value arrives with a literal "~/"; expand it here. The quoted
+# '~/' is the literal text being matched, which is what SC2088 objects to.
+# shellcheck disable=SC2088
 expand_home() {
     case "$1" in
         '~/'*) printf '%s\n' "$HOME/${1#'~/'}";;
@@ -146,10 +154,23 @@ backup() {
     return 0
 }
 
-# Read KEY's value from an env-style file, or nothing
-env_value() {
-    [ -f "$2" ] || return 0
-    sed -n "s/^\(export \)\{0,1\}$1=//p" "$2" | tail -1 | sed "s/^[\"']//; s/[\"']\$//"
+# record_setting KEY VALUE: set one key in $env_file, leaving every other
+# line alone, or on a dry run say whether it would change
+record_setting() {
+    if [ "$dry_run" -eq 1 ]; then
+        if [ "$(daq_env_get "$1" "$env_file")" = "$2" ]; then
+            echo "  = $1 already up to date"
+        else
+            echo "  + daq_env_set $1 $2 $env_file"
+        fi
+        return 0
+    fi
+    daq_env_set "$1" "$2" "$env_file" || die "could not record $1 in $env_file"
+    if [ "$DAQ_ENV_CHANGED" -eq 1 ]; then
+        echo "  + daq_env_set $1 $2 $env_file"
+    else
+        echo "  = $1 already up to date"
+    fi
 }
 
 # Account names go into an ssh config, so keep them to plain login names
@@ -181,6 +202,8 @@ ask() {
 }
 
 [ -n "$TEMPLATE" ] || die "cannot find config/ssh-config-mu2e.in; run from a checkout or set MU2EDAQ_ROOT"
+command -v daq_env_set >/dev/null 2>&1 \
+    || die "cannot find a daq-common.sh that has daq_env_set; run from an up-to-date checkout"
 
 # --- Collect the personal values -------------------------------------------
 klist_user=""
@@ -188,7 +211,7 @@ if command -v klist >/dev/null 2>&1; then
     klist_user=$(klist 2>/dev/null \
         | sed -n 's/^.*[Pp]rincipal: *\([^@ ]*\)@FNAL\.GOV.*$/\1/p' | head -1)
 fi
-saved_user=$(env_value NOVNC_USER "$env_file")
+saved_user=$(daq_env_get NOVNC_USER "$env_file")
 default_fnal="${saved_user:-${klist_user:-$(id -un)}}"
 
 if [ "$assume_yes" -eq 0 ] && [ -t 0 ]; then
@@ -234,6 +257,9 @@ fi
 # only applies to hosts matching that block.
 status=0
 if [ "$do_include" -eq 1 ]; then
+    # A literal "~/" is wanted: ssh expands it, and the Include stays
+    # portable across machines.
+    # shellcheck disable=SC2088
     case "$fragment" in
         "$HOME/.ssh/"*) include_path="~/.ssh/${fragment#"$HOME/.ssh/"}";;
         *)              include_path="$fragment";;
@@ -282,20 +308,11 @@ fi
 
 # --- Record the personal settings -------------------------------------------
 # start-novnc-connection.sh and daq-ssh-check.sh read these through
-# daq_load_dotenv. Other keys already in the file are kept.
+# daq_load_dotenv. Only these two keys change; every other line, such as
+# MU2EDAQ_ROOT from install-commands.sh, keeps its place.
 echo "Recording personal settings in $env_file"
-{
-    [ -f "$env_file" ] && grep -vE '^(export )?(NOVNC_USER|MU2EDAQ_KRB5_PRINCIPAL)=' "$env_file"
-    echo "NOVNC_USER=$fnal_user"
-    echo "MU2EDAQ_KRB5_PRINCIPAL=$fnal_user@FNAL.GOV"
-} > "$tmp_dir/env"
-if [ -f "$env_file" ] && cmp -s "$tmp_dir/env" "$env_file"; then
-    echo "  = already up to date"
-else
-    [ -d "$(dirname -- "$env_file")" ] || run mkdir -p "$(dirname -- "$env_file")"
-    backup "$env_file"
-    run install -m 600 "$tmp_dir/env" "$env_file"
-fi
+record_setting NOVNC_USER "$fnal_user"
+record_setting MU2EDAQ_KRB5_PRINCIPAL "$fnal_user@FNAL.GOV"
 
 # --- Show what ssh now makes of the main host --------------------------------
 if [ "$dry_run" -eq 0 ] && [ "$do_include" -eq 1 ] && command -v ssh >/dev/null 2>&1; then
