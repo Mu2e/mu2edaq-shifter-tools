@@ -1,4 +1,4 @@
-.TH SETUP-ONLINE.SH 1 "2026-09-10" "mu2edaq-shifter-tools" "User Commands"
+.TH SETUP-ONLINE.SH 1 "2026-12-08" "mu2edaq-shifter-tools" "User Commands"
 .SH NAME
 setup-online.sh \- set up the shell for one DAQ environment
 .SH SYNOPSIS
@@ -25,6 +25,18 @@ looks the environment's test release directory and setup command out of
 the operations YAML;
 .IP 4. 4
 changes into that directory and sources the setup command.
+.PP
+Steps 1 and 2 are skipped when the shell function \fBmu2e\-identity\fR
+exists. A login from mu2edaq-bootstrap defines it, and there the
+person's ticket and git identity are already set up for that shell
+alone;
+.BR set_git_env.sh (1)
+would instead write the identity into the account-wide
+\fI~/.gitconfig\fR, which mu2edaq-bootstrap manages without a
+\fB[user]\fR block. On any other login the two helpers are sourced as
+before, from the directory \fBsetup\-online.sh\fR itself is in, when
+they are present there; that fallback goes away with the shifter-tools
+login files in version 2.0.0.
 .PP
 .B This script must be sourced, not executed.
 It changes the working directory and defines the ots environment in the
@@ -58,7 +70,8 @@ Default: the partition's first active environment.
 .TP
 .BR \-n ", " \-\-dry\-run
 Print the credential, cd and source steps that would be taken, and
-change nothing.
+change nothing. With \fBmu2e\-identity\fR defined, the credential
+step is reported as already done instead.
 .TP
 .BR \-h ", " \-\-help
 Show a usage summary and return.

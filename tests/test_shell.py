@@ -524,6 +524,89 @@ def test_install_login_keeps_the_keys_install_ssh_config_wrote(tmp_path):
 
 
 # --------------------------------------------------------------------------
+# setup-online.sh and the mu2edaq-bootstrap identity
+#
+# A login from mu2edaq-bootstrap defines the shell function mu2e-identity
+# and sets the person's identity per shell; setup-online.sh must then
+# leave the credential helpers alone. A missing -c config makes it return
+# right after that step, so no Python or YAML is involved.
+# --------------------------------------------------------------------------
+
+
+def source_setup_online(script: Path, tmp_path: Path, prelude: str = ""):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("MU2EDAQ_")}
+    env["HOME"] = str(tmp_path)
+    env["MU2EDAQ_DOTENV"] = str(tmp_path / "absent.env")
+    snippet = (
+        f"{prelude}\n"
+        f'source "{script}" -n -c "{tmp_path}/absent.yaml"\n'
+        'printf "[%s]" "${SO_TEST_MARK:-}"\n'
+    )
+    return subprocess.run(
+        [BASH, "-c", snippet],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        cwd=str(tmp_path),
+        env=env,
+    )
+
+
+def test_setup_online_dry_run_sources_the_helpers_without_mu2e_identity(tmp_path):
+    script = REPO_ROOT / "scripts" / "setup-online.sh"
+    output = source_setup_online(script, tmp_path).stdout.decode()
+    assert f"+ source {REPO_ROOT}/scripts/get_krb_principal.sh" in output, output
+    assert f"+ source {REPO_ROOT}/scripts/set_git_env.sh" in output, output
+    assert "mu2e-identity" not in output
+
+
+def test_setup_online_dry_run_skips_the_helpers_with_mu2e_identity(tmp_path):
+    script = REPO_ROOT / "scripts" / "setup-online.sh"
+    output = source_setup_online(
+        script, tmp_path, prelude="mu2e-identity() { :; }"
+    ).stdout.decode()
+    assert "identity already set per shell by mu2edaq-bootstrap" in output, output
+    assert "+ source" not in output, output
+
+
+@pytest.mark.parametrize(
+    "prelude, expected",
+    [("", "[krb git ]"), ("mu2e-identity() { :; }", "[]")],
+    ids=["legacy-login", "bootstrap-login"],
+)
+def test_setup_online_sources_the_helpers_only_without_mu2e_identity(
+    tmp_path, prelude, expected
+):
+    """The real (not dry-run) path, against stand-in helpers that only
+    leave a mark, in a copy of the commands directory."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name in ("setup-online.sh", "daq-common.sh"):
+        shutil.copy2(REPO_ROOT / "scripts" / name, bin_dir / name)
+    (bin_dir / "get_krb_principal.sh").write_text(
+        'SO_TEST_MARK="${SO_TEST_MARK}krb "\n'
+    )
+    (bin_dir / "set_git_env.sh").write_text('SO_TEST_MARK="${SO_TEST_MARK}git "\n')
+    # Without -n this time: the helpers really are sourced, or not.
+    script = bin_dir / "setup-online.sh"
+    env = {k: v for k, v in os.environ.items() if not k.startswith("MU2EDAQ_")}
+    env["HOME"] = str(tmp_path)
+    env["MU2EDAQ_DOTENV"] = str(tmp_path / "absent.env")
+    result = subprocess.run(
+        [
+            BASH,
+            "-c",
+            f'{prelude}\nSO_TEST_MARK=""\nsource "{script}" -c "{tmp_path}/absent.yaml"\n'
+            'printf "[%s]" "$SO_TEST_MARK"',
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        cwd=str(tmp_path),
+        env=env,
+    )
+    assert result.stdout.decode().endswith(expected), result.stderr.decode()
+
+
+# --------------------------------------------------------------------------
 # Session and window naming
 #
 # start-daq.sh, stop-daq.sh and daq-status.sh must agree on the tmux

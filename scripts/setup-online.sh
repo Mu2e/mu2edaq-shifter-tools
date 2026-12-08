@@ -4,7 +4,10 @@
 #
 # Set up the shell for one DAQ environment inside one partition: obtain
 # Kerberos credentials, configure the git/GitHub environment, then cd
-# into the environment's test release and source its setup command.
+# into the environment's test release and source its setup command. On a
+# login from mu2edaq-bootstrap, which defines the shell function
+# mu2e-identity, the credential and git steps are skipped: the identity
+# is already set for the shell.
 #
 # This script MUST BE SOURCED, not executed -- it changes the current
 # directory and defines the ots environment in the calling shell:
@@ -96,10 +99,21 @@ if [ "$_so_help" -eq 1 ]; then
 fi
 
 # --- credentials and git environment ------------------------------------
-# Retrieve the user's Kerberos credentials, then key the GitHub
-# environment off the resulting principal. After this the shell can
-# reach GitHub.
-if [ "$_so_dry_run" -eq 0 ]; then
+# A login from mu2edaq-bootstrap defines the shell function mu2e-identity.
+# There the person's Kerberos ticket and git identity are already set up
+# for this shell alone, so nothing is done here: set_git_env.sh would
+# write the identity into the account-wide ~/.gitconfig, which
+# mu2edaq-bootstrap manages without a [user] block.
+#
+# Otherwise retrieve the user's Kerberos credentials, then key the GitHub
+# environment off the resulting principal, as the shifter-tools login
+# always has. After this the shell can reach GitHub. This fallback goes
+# away with login/ in v2.0.0.
+if declare -F mu2e-identity >/dev/null 2>&1; then
+    [ "$_so_dry_run" -eq 1 ] && \
+        echo "  = identity already set per shell by mu2edaq-bootstrap (mu2e-identity);" \
+             "not sourcing get_krb_principal.sh or set_git_env.sh"
+elif [ "$_so_dry_run" -eq 0 ]; then
     # shellcheck source=scripts/get_krb_principal.sh
     [ -f "$_so_dir/get_krb_principal.sh" ] && . "$_so_dir/get_krb_principal.sh"
     # shellcheck source=scripts/set_git_env.sh
