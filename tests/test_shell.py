@@ -23,6 +23,7 @@ BASH = shutil.which("bash")
 COMMANDS = [
     "start-daq.sh",
     "stop-daq.sh",
+    "install-commands.sh",
     "install-login.sh",
     "install-ssh-config.sh",
     "bootstrap.sh",
@@ -78,6 +79,7 @@ def test_script_is_executable(script):
     [
         "start-daq.sh",
         "stop-daq.sh",
+        "install-commands.sh",
         "install-login.sh",
         "install-ssh-config.sh",
         "bootstrap.sh",

@@ -1,0 +1,222 @@
+.TH INSTALL-COMMANDS.SH 1 "2026-12-08" "mu2edaq-shifter-tools" "User Commands"
+.SH NAME
+install-commands.sh \- install the shifter commands into a DAQ-host account
+.SH SYNOPSIS
+.B install-commands.sh
+[\fB\-d\fR \fIhome\fR]
+[\fB\-b\fR \fIbin\fR]
+[\fB\-r\fR \fIroot\fR]
+[\fB\-N\fR]
+[\fB\-n\fR]
+[\fB\-y\fR]
+.br
+.B install-commands.sh \-\-uninstall
+[\fB\-d\fR \fIhome\fR]
+[\fB\-N\fR]
+[\fB\-n\fR]
+[\fB\-y\fR]
+.br
+.B install-commands.sh \-\-status
+[\fB\-\-json\fR]
+[\fB\-d\fR \fIhome\fR]
+.SH DESCRIPTION
+\fBRemote side.\fR Run this from a checkout on a DAQ host, as the shared
+account being set up. It installs the commands and never touches a
+dotfile: the login files of the DAQ group accounts come from
+mu2edaq-bootstrap (\fIhttps://github.com/Mu2e/mu2edaq\-bootstrap\fR),
+whose packages step runs \fBinstall\-commands.sh \-\-yes\fR from its own
+checkout of this repository. It replaces the command half of
+.BR install\-login.sh (1),
+which is deprecated.
+.PP
+.B install-commands.sh
+installs:
+.TP
+.I scripts/*
+into \fI<bin>\fR, mode 755, except the login helpers below.
+.TP
+.I start-daq.sh, stop-daq.sh
+the top-level start/stop pair, also into \fI<bin>\fR.
+.TP
+.I ~/.mu2edaq/env
+\fBMU2EDAQ_ROOT\fR set to this checkout, so that a command in
+\fI<bin>\fR finds \fIconfig/\fR and \fIdata/\fR. Only that key is
+written, through \fBdaq_env_set\fR from
+.BR daq-common.sh (3);
+every other line of the file, such as the \fBNOVNC_USER\fR that
+.BR install\-ssh\-config.sh (1)
+records, keeps its place.
+.TP
+.I ~/.mu2edaq/manifests/mu2edaq-shifter-tools.manifest
+the sha256 and path of each installed file. See \fBFILES\fR.
+.PP
+\fBget_krb_principal.sh\fR, \fBget_krb_daq_principal.sh\fR and
+\fBset_git_env.sh\fR are not installed. The login sources them, and the
+login now comes from mu2edaq-bootstrap. Copies that
+.BR install\-login.sh (1)
+put in \fI~/bin\fR are left alone, since an account not yet managed by
+mu2edaq-bootstrap still needs them.
+.SS Installing
+Every file is classified before anything changes, and the plan is
+printed:
+.TP
+.B install
+absent from \fI<bin>\fR.
+.TP
+.B update
+different, but it is the file this script installed, unchanged since.
+.TP
+.B replace
+different, and either this script did not install it (for example
+\fBinstall\-login.sh\fR did) or it was changed after this script
+installed it. Replacing such a file needs \fB\-\-yes\fR, or a \fBy\fR at
+the prompt when standard input is a terminal; otherwise nothing at all
+is changed and the exit status is 1.
+.TP
+.B remove
+listed in the manifest but no longer shipped by this checkout, and
+unchanged since it was installed. A changed one is left in place,
+reported, and dropped from the manifest.
+.PP
+A file that is identical already is not written, nor is the
+environment file when it already holds the value, nor the manifest when
+only its time stamp would change: a second run writes nothing at all.
+.PP
+Every file that is overwritten is first copied to
+\fI~/.mu2edaq/backups/<UTC>/\fR under its path relative to the home,
+for example \fIbackups/20261208T150405Z/bin/start\-daq.sh\fR. No
+\fI.bak\fR file is made beside the original. The new file is written
+next to its destination and renamed over it, so a shell running the old
+version keeps reading the old file, and a symbolic link at the
+destination is replaced rather than followed.
+.SS Uninstalling
+\fB\-\-uninstall\fR removes exactly the manifest entries whose sha256
+still matches. A file that was changed since is reported and left in
+place. \fBMU2EDAQ_ROOT\fR is removed from \fI~/.mu2edaq/env\fR only
+when this script recorded it and it still has the recorded value; other
+keys stay. The manifest is removed once every listed file it could
+remove is gone. Backups and \fI<bin>\fR itself are kept.
+\fB\-\-bin\fR and \fB\-\-root\fR do not apply: the manifest says where
+the files are.
+.SS Status
+\fB\-\-status\fR reads the manifest and reports whether the commands are
+installed, whether any listed file is missing or has been modified
+since (drift), whether the installed commands match this checkout, and
+the \fBMU2EDAQ_ROOT\fR recorded in \fI~/.mu2edaq/env\fR. It changes
+nothing. With \fB\-\-json\fR it prints one JSON object, with schema
+\fBmu2edaq\-shifter\-tools/install\-commands\-status/1\fR and the keys
+\fBschema\fR, \fBpackage\fR, \fBtool_version\fR, \fBhome\fR,
+\fBmanifest\fR, \fBinstalled\fR, \fBversion\fR, \fBinstalled_at\fR,
+\fBbin\fR, \fBroot\fR, \fBfiles\fR, \fBdrifted\fR, \fBmissing\fR,
+\fBmodified\fR, \fBcheckout\fR, \fBoutdated\fR, \fBenv_file\fR,
+\fBenv_root\fR and \fBexit_code\fR. \fBmissing\fR, \fBmodified\fR and
+\fBoutdated\fR are lists of paths relative to the home. The fields read
+from the manifest are null when nothing is installed, and \fBoutdated\fR
+is null when the script is not run from a checkout.
+.SH OPTIONS
+Configuration precedence is command line, then environment variable,
+then built-in default.
+.TP
+.BR \-d ", " \-\-home " " \fIDIR\fR
+The account's home. The environment file, the manifest and the backups
+live under \fIDIR/.mu2edaq\fR. Environment:
+\fBMU2EDAQ_INSTALL_HOME\fR. Default: \fB$HOME\fR.
+.TP
+.BR \-b ", " \-\-bin " " \fIDIR\fR
+Install the commands into \fIDIR\fR, which must be inside the home,
+because the manifest records paths relative to it. Environment:
+\fBMU2EDAQ_INSTALL_BIN\fR. Default: \fI<home>/bin\fR.
+.TP
+.BR \-r ", " \-\-root " " \fIDIR\fR
+Record \fIDIR\fR as \fBMU2EDAQ_ROOT\fR instead of this checkout. A
+warning is printed when \fIDIR\fR has no
+\fIconfig/daq\-operations.example.yaml\fR.
+.TP
+.BR \-N ", " \-\-no\-env
+Leave \fI<home>/.mu2edaq/env\fR alone.
+.TP
+.BR \-n ", " \-\-dry\-run
+Print the plan and change nothing.
+.TP
+.BR \-y ", " \-\-yes
+Replace, or with \fB\-\-uninstall\fR remove, files without asking.
+.TP
+.B \-\-uninstall
+Remove what this script installed; see \fBUninstalling\fR.
+.TP
+.B \-\-status
+Report the installation; see \fBStatus\fR.
+.TP
+.B \-\-json
+With \fB\-\-status\fR, print one JSON object on standard output.
+.TP
+.BR \-h ", " \-\-help
+Show a usage summary and exit.
+.TP
+.B \-\-version
+Show the version and exit.
+.SH FILES
+.TP
+.I ~/.mu2edaq/manifests/mu2edaq-shifter-tools.manifest
+One line \fI<sha256>\fB\ \ \fI<path>\fR per installed file, the path
+relative to the home and the lines sorted bytewise: the format of the
+MANIFEST of mu2edaq-bootstrap. Lines starting with \fB#\fR carry
+\fBschema=\fR, \fBversion=\fR, \fBinstalled_at=\fR (UTC, ISO 8601),
+\fBbin=\fR (relative to the home), \fBroot=\fR and \fBenv_key=\fR
+(\fBMU2EDAQ_ROOT\fR, or empty after \fB\-\-no\-env\fR).
+.TP
+.I ~/.mu2edaq/backups/<UTC>/
+Files overwritten by the run that started at that time, UTC in the
+form \fIYYYYMMDDTHHMMSSZ\fR, with their paths relative to the home.
+Mode 700. Never deleted by this script.
+.TP
+.I ~/.mu2edaq/env
+The \fI.env\fR file the commands read. See
+.BR daq-common.sh (3)
+for which tool owns which key.
+.SH EXIT STATUS
+Installing and uninstalling: 0 on success or after a dry run; 1 on an
+error, when replacing or removing files was not confirmed, or when
+\fB\-\-uninstall\fR left changed files in place; 2 on a usage error.
+.PP
+\fB\-\-status\fR: 0 when the commands are installed with no drift, 1
+when a listed file is missing or modified, 3 when nothing is installed.
+.SH EXAMPLES
+See what an install would do:
+.PP
+.RS
+.nf
+\&./install-commands.sh --dry-run
+.fi
+.RE
+.PP
+Install unattended, replacing commands an older
+\fBinstall\-login.sh\fR put in \fI~/bin\fR (each is backed up first):
+.PP
+.RS
+.nf
+\&./install-commands.sh --yes
+.fi
+.RE
+.PP
+Check for drift, as a person or as a script:
+.PP
+.RS
+.nf
+\&./install-commands.sh --status
+\&./install-commands.sh --status --json
+.fi
+.RE
+.PP
+Take the commands out again:
+.PP
+.RS
+.nf
+\&./install-commands.sh --uninstall
+.fi
+.RE
+.SH SEE ALSO
+.BR install\-login.sh (1),
+.BR install\-ssh\-config.sh (1),
+.BR setup\-online.sh (1),
+.BR daq-common.sh (3)

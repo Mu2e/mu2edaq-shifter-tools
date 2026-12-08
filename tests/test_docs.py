@@ -21,6 +21,7 @@ MAN3 = REPO_ROOT / "man" / "man3"
 SHELL_COMMANDS = [
     "start-daq.sh",
     "stop-daq.sh",
+    "install-commands.sh",
     "install-login.sh",
     "install-ssh-config.sh",
     "bootstrap.sh",
@@ -175,6 +176,7 @@ def test_env_example_documents_every_variable_the_code_reads():
     for path in list((REPO_ROOT / "scripts").glob("*.sh")) + [
         REPO_ROOT / "start-daq.sh",
         REPO_ROOT / "stop-daq.sh",
+        REPO_ROOT / "install-commands.sh",
         REPO_ROOT / "install-login.sh",
         REPO_ROOT / "install-ssh-config.sh",
     ]:

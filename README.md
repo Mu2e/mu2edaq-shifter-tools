@@ -131,6 +131,7 @@ Installed by `bootstrap.sh --editable`, or by the CMake install.
 | Command | What it does |
 |---|---|
 | `bootstrap.sh` | create `venv/` and install dependencies |
+| `install-commands.sh` | **remote side**: install the commands into a DAQ-host account's `~/bin`, with a manifest, backups, `--status` and `--uninstall`; no dotfiles |
 | `install-login.sh` | **remote side**: install the dotfiles and commands into a DAQ-host account |
 | `install-ssh-config.sh` | **client side**: install the ssh configuration on your own computer |
 
@@ -174,7 +175,8 @@ and `.env.example` documents every environment variable.
 CMakeLists.txt         packaging and CTest (there is no compiled code)
 pyproject.toml         the Python package and its entry points
 bootstrap.sh           create venv/
-install-login.sh       deploy into a shifter account
+install-commands.sh    install the commands into a shifter account's ~/bin
+install-login.sh       deploy into a shifter account (deprecated)
 start-daq.sh           \  the start/stop pair, kept at the top level
 stop-daq.sh            /
 config/                operations, tunnel and release YAML

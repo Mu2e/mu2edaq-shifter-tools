@@ -103,10 +103,14 @@ endif()
 # Shell operator commands
 # --------------------------------------------------------------------------
 
-# Commands living at the top level (the start/stop pair).
+# Commands living at the top level: the start/stop pair and the
+# installers. install-commands.sh installs from a checkout; the copy in
+# <prefix>/bin can still report (--status) and --uninstall. Its man page
+# is picked up by the man1 glob below.
 set(MU2EDAQ_TOPLEVEL_SCRIPTS
     start-daq.sh
     stop-daq.sh
+    install-commands.sh
     install-login.sh
     install-ssh-config.sh
     bootstrap.sh)
