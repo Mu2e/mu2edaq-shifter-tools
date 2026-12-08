@@ -8,18 +8,38 @@ has its own installer. Do not run one place's installer in the other.
 | | **Client side** | **Remote side** |
 |---|---|---|
 | Where | **your own laptop or workstation** (macOS, Linux, Windows with Git Bash or WSL) | **a shared account on a DAQ host** (`mu2eshift`, `mu2edaq`, ... on `mu2e-mgr-01` and the other cluster nodes) |
-| Who runs it | each person, once per computer | an expert, once per account per host |
-| Installer | [`install-ssh-config.sh`](#0-client-side-your-computer) | [`install-login.sh`](#1-remote-side-account-install-on-a-daq-host) |
-| What it changes | `~/.ssh/config_mu2e`, one `Include` line in `~/.ssh/config`, `~/.mu2edaq/env` (your username) | the account's `~/.bashrc`, `~/.bash_profile`, `~/.aliases`, `~/.bash_logout`, `~/bin/*`, `~/.mu2edaq/env` (`MU2EDAQ_ROOT`) |
+| Who runs it | each person, once per computer | an expert, once per account per host, or mu2edaq-bootstrap for the accounts it manages |
+| Installer | [`install-ssh-config.sh`](#0-client-side-your-computer) | [`install-commands.sh`](#1-remote-side-account-install-on-a-daq-host) for the commands; the login dotfiles from [mu2edaq-bootstrap](https://github.com/Mu2e/mu2edaq-bootstrap), or from the deprecated [`install-login.sh`](#1b-the-login-dotfiles-install-loginsh-deprecated) |
+| What it changes | `~/.ssh/config_mu2e`, one `Include` line in `~/.ssh/config`, `~/.mu2edaq/env` (your username) | `~/bin/*`, `~/.mu2edaq/env` (`MU2EDAQ_ROOT`), `~/.mu2edaq/manifests/`, `~/.mu2edaq/backups/`; `install-login.sh` also the account's `~/.bashrc`, `~/.bash_profile`, `~/.aliases`, `~/.bash_logout` |
 | Asks for personal information | yes: your Fermilab username and the shared accounts you use | no |
 | Then you run | `scripts/daq-ssh-check.sh`, `scripts/start-novnc-connection.sh`, `scripts/daq-tunnels.sh` | `start-daq.sh`, `stop-daq.sh`, `daq-status.sh`, ... |
 
-`~/.mu2edaq/env` exists on both sides and holds different settings on
-each; that is intended, since they are different computers.
+> **The login dotfiles are moving to
+> [mu2edaq-bootstrap](https://github.com/Mu2e/mu2edaq-bootstrap).**
+> `install-login.sh` is deprecated as of v1.2.0 and is removed in
+> v2.0.0, together with `login/`, `get_krb_principal.sh`,
+> `get_krb_daq_principal.sh` and `set_git_env.sh`. Until
+> mu2edaq-bootstrap manages an account, `install-login.sh` keeps
+> working there.
 
-`install-login.sh` copies all of `scripts/` into the account's `~/bin`,
-so the client-side commands also land on the DAQ hosts. They are meant
-to be run from your computer.
+`~/.mu2edaq/env` exists on both sides and holds different settings on
+each; that is intended, since they are different computers. Each
+installer changes only its own keys there, one at a time through
+`daq_env_set` (`daq-common.sh(3)`), keeping comments and every other
+line:
+
+| Key | Written by | Side |
+|---|---|---|
+| `MU2EDAQ_ROOT` | `install-commands.sh` (and the deprecated `install-login.sh`) | remote |
+| `NOVNC_USER`, `MU2EDAQ_KRB5_PRINCIPAL` | `install-ssh-config.sh` | client |
+| anything else | you | either |
+
+mu2edaq-bootstrap never writes the file. Details in
+[CONFIGURATION.md](CONFIGURATION.md#mu2edaqenv-one-file-several-writers).
+
+`install-commands.sh` copies all of `scripts/` into the account's
+`~/bin`, so the client-side commands also land on the DAQ hosts. They
+are meant to be run from your computer.
 
 ### Which command runs where
 
@@ -30,10 +50,11 @@ to be run from your computer.
 | `scripts/start-novnc-connection.sh` | **yes** | no |
 | `scripts/daq-tunnels.sh`, `daq-open-tunnels` | **yes** | no |
 | `scripts/manage-vnc-servers.sh` | **yes** (ssh's to the manager host) | no |
-| `install-login.sh` | no | **yes** |
+| `install-commands.sh` | no | **yes** |
+| `install-login.sh` (deprecated) | no | **yes** |
 | `start-daq.sh`, `stop-daq.sh`, `scripts/daq-status.sh` | no | **yes** |
 | `scripts/setup-online.sh`, `scripts/create-environment.sh`, `scripts/start-tmux.sh` | no | **yes** |
-| `scripts/get_krb_principal.sh`, `scripts/set_git_env.sh`, `scripts/get_krb_daq_principal.sh` | no | **yes** (sourced by the login) |
+| `scripts/get_krb_principal.sh`, `scripts/set_git_env.sh`, `scripts/get_krb_daq_principal.sh` | no | **yes** (sourced by the `install-login.sh` login; not installed by `install-commands.sh`) |
 | `scripts/daq-network-verify.sh`, `daq-cluster-cp`, `daq-ls2json` | no | **yes** (cluster network) |
 
 Besides those two installers there are two other ways to install, used
@@ -99,9 +120,10 @@ use. If you are not sure, accept the defaults; step 4 will tell you.
 
 It writes `~/.ssh/config_mu2e` (mode 600), adds
 `Include ~/.ssh/config_mu2e` as the first line of `~/.ssh/config`, and
-records your username in `~/.mu2edaq/env`. Changed files are backed up
-to `<file>.bak.<timestamp>`, and a rerun with the same answers changes
-nothing. To run it unattended, give every value: `./install-ssh-config.sh
+records your username in `~/.mu2edaq/env`. A changed ssh config or
+fragment is backed up to `<file>.bak.<timestamp>`; `~/.mu2edaq/env` is
+only ever changed one key at a time, keeping your other lines, so it
+needs no backup. A rerun with the same answers changes nothing. To run it unattended, give every value: `./install-ssh-config.sh
 -y -U jdoe`. Nothing is set for `Host *`; host-key checking and agent
 and X11 forwarding stay as your own configuration has them.
 
@@ -184,59 +206,124 @@ the account's.
 ## 1. Remote side: account install on a DAQ host
 
 > **Run on: the DAQ host, logged in as the shared account being set up**
-> (for example `ssh mu2eshift@mu2e-mgr-01.fnal.gov`). Not on your laptop:
-> it replaces `~/.bashrc` and `~/.bash_profile`.
+> (for example `ssh mu2eshift@mu2e-mgr-01.fnal.gov`). Not on your laptop.
 
-This is how a shifter account on the DAQ cluster is set up. It deploys
-the login dotfiles and puts every command on the `PATH`.
+A shifter account on the DAQ cluster needs two things: the commands in
+`~/bin`, which `install-commands.sh` installs (1a), and a login, which
+comes from [mu2edaq-bootstrap](https://github.com/Mu2e/mu2edaq-bootstrap)
+or, on an account it does not manage yet, from the deprecated
+`install-login.sh` (1b).
+
+### 1a. The commands: `install-commands.sh`
 
 ```sh
 git clone git@github.com:Mu2e/mu2edaq-shifter-tools.git ~/daq-shifter-tools
 cd ~/daq-shifter-tools
-./bootstrap.sh                 # create venv/ and install dependencies
-./install-login.sh --dry-run   # inspect what would change
-./install-login.sh             # do it
+./bootstrap.sh                    # create venv/ and install dependencies
+./install-commands.sh --dry-run   # print the plan, change nothing
+./install-commands.sh             # do it
 ```
 
-`install-login.sh` installs:
+On an account that mu2edaq-bootstrap manages you do not run this
+yourself: its packages step clones this repository into
+`~/.mu2edaq/packages/mu2edaq-shifter-tools` and runs
+`./install-commands.sh --yes` there.
 
-- `login/*` into `$HOME` with a leading dot, so `login/bashrc` becomes
-  `~/.bashrc` — mode 644
-- `scripts/*` into `~/bin` — mode 755
+`install-commands.sh` installs:
+
+- `scripts/*` into `~/bin` — mode 755, except the login helpers
+  `get_krb_principal.sh`, `get_krb_daq_principal.sh` and
+  `set_git_env.sh`, which belong to the login
 - `start-daq.sh` and `stop-daq.sh` into `~/bin`
-- `MU2EDAQ_ROOT=<checkout>` into `~/.mu2edaq/env`
+- `MU2EDAQ_ROOT=<checkout>` into `~/.mu2edaq/env`, by key
+- a manifest, `~/.mu2edaq/manifests/mu2edaq-shifter-tools.manifest`,
+  with one `<sha256>  <path>` line per installed file, the path relative
+  to the home
 
-That last file is what lets a command in `~/bin` find `config/` and
-`data/`: it cannot locate them by walking up from itself. Values in it
-rank below the real environment, so exporting `MU2EDAQ_ROOT` still
-wins.
+`MU2EDAQ_ROOT` is what lets a command in `~/bin` find `config/` and
+`data/`: it cannot locate them by walking up from itself. Values in
+that file rank below the real environment, so exporting `MU2EDAQ_ROOT`
+still wins.
 
-Every file that would be overwritten is first copied to
-`<file>.bak.<timestamp>`, so an existing `~/.bashrc` is never lost.
+It never touches a dotfile. Before changing anything it prints the
+plan, in which each command is installed (new), updated (its own
+earlier copy, unchanged since) or replaced (a file it did not install,
+such as one from `install-login.sh`, or one changed since it was
+installed). Replacing needs `--yes`, or a `y` at the prompt; with no
+terminal and no `--yes`, nothing at all is changed. Every overwritten
+file is first copied to `~/.mu2edaq/backups/<UTC>/` under its path
+relative to the home, for example
+`backups/20261208T150405Z/bin/start-daq.sh`; no `.bak` file is left
+beside it. A command the checkout no longer ships is removed if it is
+unchanged. A run with nothing to do writes nothing.
 
-`~/bin` is added to `PATH` by the installed `~/.bash_profile`, so log
-out and back in, then check:
+```sh
+./install-commands.sh --status          # installed? drift? same as this checkout?
+./install-commands.sh --status --json   # for scripts; exit 0 clean, 1 drift, 3 not installed
+./install-commands.sh --uninstall       # see Uninstalling below
+```
+
+See `install-commands.sh(1)`.
+
+`~/bin` must be on `PATH`; both logins put it there. Log out and back
+in, then check:
 
 ```sh
 which start-daq.sh
 daq-status.sh
 ```
 
+### 1b. The login dotfiles: `install-login.sh` (deprecated)
+
+> **Deprecated.** The login dotfiles are moving to
+> [mu2edaq-bootstrap](https://github.com/Mu2e/mu2edaq-bootstrap), which
+> replaces them on the accounts it manages. Use `install-login.sh` only
+> on an account that mu2edaq-bootstrap does not manage yet; it is
+> removed in v2.0.0. It replaces `~/.bashrc` and `~/.bash_profile`.
+
+```sh
+./install-login.sh --dry-run   # inspect what would change
+./install-login.sh             # do it
+./install-commands.sh          # optional: track the commands in a manifest
+```
+
+`install-login.sh` installs:
+
+- `login/*` into `$HOME` with a leading dot, so `login/bashrc` becomes
+  `~/.bashrc` — mode 644
+- `scripts/*` into `~/bin`, the login helpers included — mode 755
+- `start-daq.sh` and `stop-daq.sh` into `~/bin`
+- `MU2EDAQ_ROOT=<checkout>` into `~/.mu2edaq/env`, by key; before
+  v1.2.0 it rewrote the whole file and dropped the other keys
+
+Every dotfile or command that would be overwritten is first copied to
+`<file>.bak.<timestamp>`, so an existing `~/.bashrc` is never lost.
+
+`install-commands.sh` run afterwards takes over the commands: the ones
+identical to its own are recorded in its manifest without being
+rewritten, and it leaves the login helpers alone.
+
 ### What the installed login does
 
-The installed `~/.bash_profile` runs the Kerberos and git bootstrap in
-a fixed order. See [ARCHITECTURE.md](ARCHITECTURE.md#kerberos-and-git-bootstrap)
+The `~/.bash_profile` from `install-login.sh` runs the Kerberos and git
+bootstrap in a fixed order. See [ARCHITECTURE.md](ARCHITECTURE.md#kerberos-and-git-bootstrap)
 before changing it — the ordering is what attributes commits to the
 individual shifter rather than to the group account.
 
+A login from mu2edaq-bootstrap does the equivalent itself and defines
+the shell function `mu2e-identity`, which sets the person's identity
+for one shell. `setup-online.sh` sees that function and skips its own
+Kerberos and git step.
+
 ### Upgrading an existing account
 
-Pull and re-run the installer; it is idempotent apart from the backups:
+Pull and re-run the installer; it is idempotent:
 
 ```sh
 cd ~/daq-shifter-tools && git pull
 ./bootstrap.sh --upgrade
-./install-login.sh
+./install-commands.sh --status   # what a reinstall would change
+./install-commands.sh            # and ./install-login.sh on an account still on that login
 ```
 
 One stale file may be left behind from a checkout older than v1.1.0:
@@ -384,8 +471,20 @@ A CMake install can be removed with the manifest it wrote:
 xargs rm -f < build/install_manifest.txt
 ```
 
-An account install has no uninstaller. Remove `~/bin/*.sh`,
-`~/.mu2edaq/`, and restore the `~/.bashrc.bak.*` backups you want back.
+`install-commands.sh --uninstall` removes the commands it installed:
+exactly the manifest entries whose sha256 still matches. A file changed
+since is reported and left in place. It also removes `MU2EDAQ_ROOT`
+from `~/.mu2edaq/env` if it still has the value recorded at install
+time, and then the manifest; the backups stay.
+
+```sh
+./install-commands.sh --uninstall --dry-run
+./install-commands.sh --uninstall
+```
+
+The dotfiles from the deprecated `install-login.sh` have no
+uninstaller: restore the `~/.bashrc.bak.*` backups you want back, or
+let mu2edaq-bootstrap install its own login.
 
 ## See also
 

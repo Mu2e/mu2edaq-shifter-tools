@@ -4,7 +4,7 @@
 #
 # CLIENT SIDE: run this on your own laptop or workstation (macOS, Linux,
 # or Windows under Git Bash/WSL), never on a DAQ host. The DAQ-host
-# counterpart is install-login.sh.
+# counterpart is install-commands.sh.
 #
 # Install the Mu2e DAQ ssh client configuration for the current user:
 #

@@ -84,15 +84,20 @@ this reason.
 Sourced by every operator command that has settings to resolve. The
 partition-lifecycle and tunnel commands depend on it outright; the VNC
 and login scripts source it optionally, for the `.env` tier, and still
-run without it. Only the two setup scripts and `get_krb_principal.sh`,
+run without it. The installers (`install-commands.sh`,
+`install-ssh-config.sh`, `install-login.sh`) need it for the keyed
+`~/.mu2edaq/env` writer. Only `bootstrap.sh` and `get_krb_principal.sh`,
 which has no settings, leave it alone. It replaced four verbatim copies
 of an artdaq-style `expr`-based option parser, which is where several
 of the bugs fixed in v1.1.0 were hiding.
 
-It provides root discovery, `.env` loading, the config search,
-interpreter discovery, `daq-read-config` invocation, `<COMMAND>_OPTS`
-expansion, `Pass`/`Fail` reporting and a confirmation helper. Full API
-in `daq-common.sh(3)`.
+It provides root discovery, `.env` loading, keyed writes to `.env`
+files (`daq_env_set`, `daq_env_unset`, `daq_env_get`), the config
+search, interpreter discovery, `daq-read-config` invocation,
+`<COMMAND>_OPTS` expansion, `Pass`/`Fail` reporting and a confirmation
+helper. The loader and the writers share one line parser, so a writer
+cannot disagree with the reader about where a key is or what its value
+is. Full API in `daq-common.sh(3)`.
 
 Scripts locate it by looking next to themselves, then in `scripts/`,
 then in `~/bin` — which covers running from a checkout, running a
@@ -162,26 +167,52 @@ group principals are listed in `data/mu2e_kerberos_principals.json`.
 The identity is always derived from the keytab or ticket, never
 hardcoded, so one set of dotfiles serves every account.
 
+This sequence belongs to the `login/` dotfiles, which are moving to
+[mu2edaq-bootstrap](https://github.com/Mu2e/mu2edaq-bootstrap) and are
+removed here in v2.0.0. A login from mu2edaq-bootstrap takes the
+identity per shell instead, and defines the shell function
+`mu2e-identity`. `setup-online.sh` checks for that function: when it
+exists the shell's identity is already set, so it skips its own
+`get_krb_principal.sh` / `set_git_env.sh` step. That step would
+otherwise write `git config --global user.*` into an account-wide
+`~/.gitconfig` that mu2edaq-bootstrap manages without a `[user]` block.
+
 ## Deployment layout
 
-`install-login.sh` defines what "installed" means:
+`install-commands.sh` defines what "installed" means for the commands:
 
 ```
-login/*          ->  ~/.<name>          mode 644
-scripts/*        ->  ~/bin/<name>       mode 755
+scripts/*        ->  ~/bin/<name>       mode 755, minus the login helpers
 start-daq.sh     ->  ~/bin/start-daq.sh
 stop-daq.sh      ->  ~/bin/stop-daq.sh
-MU2EDAQ_ROOT     ->  ~/.mu2edaq/env
+MU2EDAQ_ROOT     ->  ~/.mu2edaq/env     by key (daq_env_set)
+the manifest     ->  ~/.mu2edaq/manifests/mu2edaq-shifter-tools.manifest
+overwritten      ->  ~/.mu2edaq/backups/<UTC>/<path>
 ```
 
 So **`scripts/` is the directory whose contents land on the `PATH`**. A
 helper that shifters should be able to invoke by name belongs there.
 
+The login dotfiles are not part of it. The deprecated
+`install-login.sh` still installs `login/* -> ~/.<name>` (mode 644), and
+the login helpers with them, on accounts that mu2edaq-bootstrap does
+not manage yet; mu2edaq-bootstrap runs `install-commands.sh --yes` for
+the ones it does. These paths fit the layout mu2edaq-bootstrap defines
+for `~/.mu2edaq/`, which leaves `env` to this repository.
+
+The manifest is what makes the install reversible and checkable: one
+`<sha256>  <path relative to the home>` line per file, the format of
+mu2edaq-bootstrap's own MANIFEST. A file is overwritten without asking
+only when it is the unchanged copy the manifest records; anything else
+needs `--yes`. `--uninstall` removes exactly the entries whose hash
+still matches, and `--status` reports drift from the same data.
+
 The recorded `MU2EDAQ_ROOT` closes the one gap in root discovery: a
 command sitting in `~/bin` cannot find `config/` and `data/` by walking
 up from itself. It is written as a `.env` file rather than exported
 from a dotfile so that it ranks below the real environment and can
-still be overridden.
+still be overridden. The file is shared with `install-ssh-config.sh`
+and with the operator, so it is only ever changed by key.
 
 ## Port allocation
 

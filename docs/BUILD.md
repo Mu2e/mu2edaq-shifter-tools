@@ -61,6 +61,12 @@ tests/test_config.py      precedence, search path, Operations accessors
 tests/test_read_config.py every daq-read-config verb and its output shape
 tests/test_tools.py       cluster_cp, ls2json, install_daq_tools, open_tunnels
 tests/test_shell.py       shell syntax, --help, and daq-common.sh behaviour
+tests/test_install_commands.py
+                          install-commands.sh: plan, backups, manifest,
+                          idempotence, uninstall, --status --json
+tests/test_ssh_config.py  install-ssh-config.sh and its ssh template
+tests/test_novnc_dashboard.py
+                          the start-novnc-connection.sh session dashboard
 tests/test_docs.py        man page coverage, rendering, and README/.env drift
 ```
 
@@ -82,6 +88,13 @@ the control room:
 - every command rejects an unknown option instead of ignoring it
 - `daq-common.sh` resolves the root, the config file and the `.env`
   files with the documented precedence
+- `daq_env_set` / `daq_env_unset` change one key and keep every other
+  line, write atomically with mode 600, write nothing when nothing
+  changes, and write values that `daq_env_get`, `daq_load_dotenv` and
+  the Python loader all read back unchanged
+- `install-login.sh` keeps the keys other tools recorded in
+  `~/.mu2edaq/env`, and `setup-online.sh` leaves the identity alone
+  when `mu2e-identity` is defined
 - `--dry-run` really changes nothing, asserted by checking the target
   directory is still empty afterwards
 
@@ -164,7 +177,7 @@ bare `major.minor.patch`.
 the dispatch below it, plus an accessor on `Operations` if it needs
 derivation. Do not add a YAML parser to a shell script.
 
-**A new shell command.** Put it in `scripts/` so `install-login.sh`
+**A new shell command.** Put it in `scripts/` so `install-commands.sh`
 places it on the `PATH`. Source `daq-common.sh`, set `DAQ_PROG`, call
 `daq_load_dotenv`, and follow the option-parsing shape documented in
 `daq-common.sh(3)`. Add it to `SHELL_COMMANDS` in `tests/test_docs.py`

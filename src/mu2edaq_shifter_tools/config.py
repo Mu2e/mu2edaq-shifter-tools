@@ -169,7 +169,7 @@ def dotenv_files(explicit: Optional[str] = None) -> List[Path]:
     """Return the ``.env`` files to read, highest precedence first.
 
     With no explicit path the order is ``$MU2EDAQ_DOTENV``,
-    ``~/.mu2edaq/env`` (written by ``install-login.sh``), ``<root>/.env``,
+    ``~/.mu2edaq/env`` (written by ``install-commands.sh``), ``<root>/.env``,
     then ``./.env``. Only files that exist are returned.
     """
     if explicit:

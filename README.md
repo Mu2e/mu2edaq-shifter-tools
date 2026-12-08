@@ -2,13 +2,22 @@
 
 Operator utilities for running the Mu2e DAQ: partition and environment
 lifecycle management, SSH tunnel and VNC access to the control room,
-cluster file distribution, and the Kerberos/git login environment for
-the shifter accounts.
+cluster file distribution, and, until mu2edaq-bootstrap takes it over,
+the Kerberos/git login environment for the shifter accounts.
 
 This is production infrastructure for a particle physics experiment.
 Correctness and reliability matter more than convenience: anything that
 touches a live host has a `--dry-run`, and anything that can interrupt
 data taking asks before it does.
+
+> **The login dotfiles are moving to
+> [mu2edaq-bootstrap](https://github.com/Mu2e/mu2edaq-bootstrap).**
+> `install-login.sh` is deprecated as of v1.2.0 and is removed in
+> v2.0.0, together with `login/` and the login helpers
+> `get_krb_principal.sh`, `get_krb_daq_principal.sh` and
+> `set_git_env.sh`. The commands are installed by `install-commands.sh`,
+> which touches no dotfile; mu2edaq-bootstrap runs it for the accounts
+> it manages.
 
 ## Client side and remote side
 
@@ -19,8 +28,10 @@ The toolkit runs in two places, and each has its own installer:
   Fermilab username and the shared accounts you use. From there you
   reach the DAQ: ssh paths, tunnels, and the noVNC desktops.
 - **Remote side: a shared account on a DAQ host** (`mu2eshift@mu2e-mgr-01`,
-  ...). An expert sets it up once with `install-login.sh`, which installs
-  the login dotfiles and `~/bin`. The partition lifecycle runs here.
+  ...). `install-commands.sh` installs the commands into `~/bin`; the
+  login dotfiles come from mu2edaq-bootstrap, or, on an account it does
+  not manage yet, from the deprecated `install-login.sh`. The partition
+  lifecycle runs here.
 
 ## Quick start
 
@@ -41,10 +52,16 @@ scripts/start-novnc-connection.sh  # VNC desktops on mu2e-mgr-01, in the browser
 ssh mu2eshift@mu2e-mgr-01.fnal.gov     # from your laptop, after the client setup
 git clone https://github.com/Mu2e/mu2edaq-shifter-tools.git ~/daq-shifter-tools
 cd ~/daq-shifter-tools
-./bootstrap.sh                 # create venv/ and install dependencies
-./install-login.sh --dry-run   # see what an account install would change
-./install-login.sh             # install dotfiles and commands into ~/bin
+./bootstrap.sh                    # create venv/ and install dependencies
+./install-commands.sh --dry-run   # see what would change in ~/bin
+./install-commands.sh             # install the commands into ~/bin
+./install-commands.sh --status    # installed? anything changed since?
 ```
+
+On an account that mu2edaq-bootstrap manages, its packages step does
+this for you. An account it does not manage yet still gets its login
+from `./install-login.sh` (deprecated), which installs the dotfiles as
+well as the commands.
 
 Then, after a new login on that host:
 
@@ -99,9 +116,13 @@ configuration that `install-ssh-config.sh` installs.
 |---|---|
 | `scripts/daq-network-verify.sh` | sweep the DAQ private networks (192.168.6/7/157) and report which hosts answered |
 
-### Login environment (remote side)
+### Login environment (remote side, deprecated)
 
-Sourced from the installed `~/.bash_profile`, in this order.
+Sourced from the `~/.bash_profile` that `install-login.sh` installs, in
+this order. They belong to that login: `install-commands.sh` does not
+install them, a login from mu2edaq-bootstrap does this itself (its
+`mu2e-identity` sets the person's identity per shell), and they are
+removed in v2.0.0.
 
 | Command | What it does |
 |---|---|
@@ -132,7 +153,7 @@ Installed by `bootstrap.sh --editable`, or by the CMake install.
 |---|---|
 | `bootstrap.sh` | create `venv/` and install dependencies |
 | `install-commands.sh` | **remote side**: install the commands into a DAQ-host account's `~/bin`, with a manifest, backups, `--status` and `--uninstall`; no dotfiles |
-| `install-login.sh` | **remote side**: install the dotfiles and commands into a DAQ-host account |
+| `install-login.sh` | **remote side, deprecated**: install the dotfiles and commands into a DAQ-host account; the dotfiles move to [mu2edaq-bootstrap](https://github.com/Mu2e/mu2edaq-bootstrap) |
 | `install-ssh-config.sh` | **client side**: install the ssh configuration on your own computer |
 
 ## How configuration works
@@ -168,6 +189,22 @@ daq-read-config config-path
 
 Everything else is in [docs/CONFIGURATION.md](docs/CONFIGURATION.md),
 and `.env.example` documents every environment variable.
+
+### `~/.mu2edaq/env`: one file, several writers
+
+Each installer records only its own keys in `~/.mu2edaq/env`, one key
+at a time through `daq_env_set` (`daq-common.sh(3)`), so none of them
+drops another's settings or your own lines:
+
+| Key | Written by | Side |
+|---|---|---|
+| `MU2EDAQ_ROOT` | `install-commands.sh` (and the deprecated `install-login.sh`) | remote |
+| `NOVNC_USER`, `MU2EDAQ_KRB5_PRINCIPAL` | `install-ssh-config.sh` | client |
+| anything else | you | either |
+
+mu2edaq-bootstrap never writes this file. Before v1.2.0,
+`install-login.sh` rewrote it from scratch, dropping whatever else was
+in it, such as the client keys on a home used as both client and remote.
 
 ## Repository layout
 
@@ -231,7 +268,9 @@ python -m pytest
 Every test runs offline; nothing contacts a DAQ node or a gateway. The
 suite covers the configuration precedence on both the shell and Python
 sides, every `daq-read-config` verb and its exact output shape, the
-`--dry-run` paths, and documentation drift — a command without a man
+`--dry-run` paths, the installers against a home under a temporary
+directory (manifest, backups, idempotence, uninstall, and the shared
+`~/.mu2edaq/env`), and documentation drift — a command without a man
 page, or an environment variable missing from `.env.example`, fails the
 build.
 

@@ -52,8 +52,8 @@ daq-read-config config-path
 3. `~/daq-shifter-tools`
 
 Step 2 fails for a command installed into `~/bin`, since it cannot walk
-up to the checkout. That is why `install-login.sh` records the root in
-`~/.mu2edaq/env`.
+up to the checkout. That is why `install-commands.sh` (and the
+deprecated `install-login.sh`) record the root in `~/.mu2edaq/env`.
 
 ### `.env` files
 
@@ -61,18 +61,55 @@ Read in this order, an earlier file winning, and all of them ranking
 below the real environment:
 
 1. `$MU2EDAQ_DOTENV`
-2. `~/.mu2edaq/env` — written by `install-login.sh`
+2. `~/.mu2edaq/env` — written, one key at a time, by the installers
+   (see [below](#mu2edaqenv-one-file-several-writers))
 3. `$MU2EDAQ_ROOT/.env`
 4. `./.env`
 
 `.env.example` documents every variable, all commented out;
 `bootstrap.sh` copies it to `.env` on first run. An `export` prefix and
 one layer of matching quotes are tolerated; blanks, `#` comments and
-keys that are not shell identifiers are ignored.
+keys that are not ASCII shell identifiers are ignored. Nothing else is
+interpreted: no escapes, no expansion. Within one file the first
+non-empty definition of a key wins.
 
 The Python loader deliberately does *not* write into `os.environ` — the
 values are passed to `resolve()`, which ranks them below the
 environment. Mutating the environment would invert that ordering.
+
+### `~/.mu2edaq/env`: one file, several writers
+
+Several tools record settings in `~/.mu2edaq/env`, and you may add
+lines of your own. Who owns which key:
+
+| Key | Written by | Side | Read by |
+|---|---|---|---|
+| `MU2EDAQ_ROOT` | `install-commands.sh`; also the deprecated `install-login.sh` | remote | every command in `~/bin`, through `daq-common.sh` and `mu2edaq_shifter_tools.config` |
+| `NOVNC_USER` | `install-ssh-config.sh` | client | `start-novnc-connection.sh`; the default at the next `install-ssh-config.sh` |
+| `MU2EDAQ_KRB5_PRINCIPAL` | `install-ssh-config.sh` | client | `daq-ssh-check.sh` |
+| anything else | you | either | whatever reads it |
+
+mu2edaq-bootstrap never writes this file; its own settings live
+elsewhere under `~/.mu2edaq/`. The login dotfiles themselves are moving
+to [mu2edaq-bootstrap](https://github.com/Mu2e/mu2edaq-bootstrap), and
+`install-login.sh` is deprecated and removed in v2.0.0.
+
+Every writer goes through `daq_env_set` and `daq_env_unset` in
+`daq-common.sh` (see `daq-common.sh(3)`), which:
+
+- change one key and keep every other line, comments included, verbatim
+  and in order; an existing definition is replaced where it stands and
+  duplicates are dropped;
+- write a temporary file in the same directory, mode 600, and rename it
+  over the old one, so a reader never sees a half-written file;
+- write nothing when the file already holds the value;
+- write a value bare when it consists of letters, digits and
+  `_ . / : @ % + , = ~ -`, and in single quotes otherwise, which both
+  loaders read back unchanged; a value with a control character is
+  refused.
+
+Before v1.2.0 `install-login.sh` rewrote the whole file, dropping any
+key another tool had recorded there.
 
 ## YAML or environment?
 
@@ -247,11 +284,12 @@ derived automatically from the script name, and `stop-daq.sh`
 additionally reads `KILL_DAQ_OPTS`, the variable its predecessor
 `kill_daq` used.
 
-Not every command reads the `.env` tier. `bootstrap.sh` and
-`install-login.sh` run before a `.env` exists (the first creates it,
-the second writes `~/.mu2edaq/env`), and `get_krb_principal.sh` has no
-settings at all. Every other command loads `.env`; each man page's
-OPTIONS section states the precedence that command actually follows.
+Not every command reads the `.env` tier. `bootstrap.sh`,
+`install-commands.sh` and `install-login.sh` run before a `.env` exists
+(the first creates it, the other two write `~/.mu2edaq/env`), and
+`get_krb_principal.sh` has no settings at all. Every other command
+loads `.env`; each man page's OPTIONS section states the precedence
+that command actually follows.
 
 ## Worked example
 
