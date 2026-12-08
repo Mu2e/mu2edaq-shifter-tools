@@ -268,6 +268,20 @@ def test_bin_must_be_inside_home(tmp_path):
     assert not (tmp_path / "home").exists()
 
 
+def test_bin_inside_home_through_a_symbolic_link(tmp_path):
+    """HOME may be reached through a link (/home -> /nfs/home) while --bin
+    names the physical path of a directory that does not exist yet."""
+    real = tmp_path / "nfs" / "home"
+    real.mkdir(parents=True)
+    link = tmp_path / "home-link"
+    link.symlink_to(real)
+    result = run(link, "--bin", str(real / "bin"), "--yes")
+    assert result.returncode == 0, result.stdout.decode()
+    header, entries = read_manifest(real)
+    assert header["bin"] == "bin"
+    assert "bin/start-daq.sh" in entries
+
+
 def test_no_env_leaves_the_env_file_alone(home):
     env_file = home / ".mu2edaq" / "env"
     before = (env_file.read_bytes(), env_file.stat().st_mtime_ns)

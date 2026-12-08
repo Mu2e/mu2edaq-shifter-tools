@@ -163,6 +163,19 @@ absolute() {
     printf '%s\n' "$p"
 }
 
+# Print the absolute DIR with symbolic links resolved in its deepest
+# existing ancestor, so that a directory still to be created resolves too.
+physical() {
+    local p="$1" rest=""
+    while [ "$p" != / ] && [ ! -d "$p" ]; do
+        rest="/${p##*/}$rest"
+        p="${p%/*}"
+        [ -n "$p" ] || p=/
+    done
+    p="$(cd -P -- "$p" >/dev/null 2>&1 && pwd)" || return 1
+    printf '%s\n' "${p%/}$rest"
+}
+
 # Print DIR relative to the home (empty for the home itself), or fail
 # when DIR is outside it. Paths reached through a symbolic link, such as
 # /home -> /nfs/home, are compared physically as well.
@@ -172,9 +185,8 @@ relative_to_home() {
         "$home")   printf '\n'; return 0;;
         "$home"/*) printf '%s\n' "${p#"$home"/}"; return 0;;
     esac
-    [ -d "$home" ] && [ -d "$p" ] || return 1
-    hp="$(cd -P -- "$home" >/dev/null 2>&1 && pwd)" || return 1
-    pp="$(cd -P -- "$p" >/dev/null 2>&1 && pwd)" || return 1
+    hp="$(physical "$home")" || return 1
+    pp="$(physical "$p")" || return 1
     case "$pp" in
         "$hp")   printf '\n'; return 0;;
         "$hp"/*) printf '%s\n' "${pp#"$hp"/}"; return 0;;
