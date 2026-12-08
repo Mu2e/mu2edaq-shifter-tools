@@ -72,8 +72,9 @@ parser. Do not reintroduce per-script parsers; follow the shape documented in
 
 `MU2EDAQ_ROOT` → else walk up for `config/daq-operations.example.yaml` → else
 `~/daq-shifter-tools`. The walk fails for a command installed in `~/bin`, which
-is why `install-login.sh` records the root in `~/.mu2edaq/env` (a `.env` file, so
-it still ranks below the real environment).
+is why `install-commands.sh` (and, until v2.0.0, `install-login.sh`) records the root
+in `~/.mu2edaq/env` by key through `daq_env_set` (a `.env` file, so it still ranks below
+the real environment).
 
 ### tmux windows are addressed by name
 
@@ -96,9 +97,13 @@ account.
 
 ### `scripts/` is what lands on the PATH
 
-`install-login.sh` installs `login/*` → `~/.<name>`, `scripts/*` → `~/bin`, and
-the top-level `start-daq.sh`/`stop-daq.sh` → `~/bin`. A helper shifters should
-invoke by name belongs in `scripts/`.
+`install-commands.sh` installs `scripts/*` → `~/bin` (except the login helpers
+`get_krb_principal.sh`, `get_krb_daq_principal.sh` and `set_git_env.sh`, which now
+belong to mu2edaq-bootstrap) and the top-level `start-daq.sh`/`stop-daq.sh` → `~/bin`,
+tracked by `~/.mu2edaq/manifests/mu2edaq-shifter-tools.manifest`. The login dotfiles
+(`login/*`, still installed by the deprecated `install-login.sh`) move to
+mu2edaq-bootstrap; they are removed here in v2.0.0. A helper shifters should invoke by
+name belongs in `scripts/`.
 
 ### Three unrelated port schemes
 
@@ -131,8 +136,9 @@ cannot take the other group down.
 - Portability: system bash on macOS is 3.2, so no `mapfile`, and expand possibly
   empty arrays as `${a[@]+"${a[@]}"}`. Python targets 3.9.
 - Python is `black`-formatted. No linter is configured; do not add one.
-- Version appears in `pyproject.toml`, `src/mu2edaq_shifter_tools/__init__.py`
-  and `CMakeLists.txt` — keep all three in step. Git tags use `tNN.NN.NN`.
+- Version appears in `pyproject.toml`, `src/mu2edaq_shifter_tools/__init__.py`,
+  `CMakeLists.txt` and `install-commands.sh` (`VERSION=`) — keep all four in step
+  (`tests/test_install_commands.py` checks). Git tags use `tNN.NN.NN`.
 - CI runs the Mu2e reusable `git-whitespace` and `mu2e-format-single-pkg`
   workflows; trailing whitespace fails the build.
 
